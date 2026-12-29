@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Click doctor tests</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; } iframe { position: absolute; left: 0; top: 0; width: 400px; height: 300px; border: 0; opacity: 0; } .bad { color: #b00020; font-weight: 700; }</style>
+<h1 id="sum">Running</h1>
+<ol id="out"></ol>
+<script src="click-doctor.js"></script>
+<script>
+const B = '<button id="b" type="button">Add to cart</button>', FULL = "position:absolute;inset:0;";
+// name, page HTML, expected problem and element, does a click work?
+const CASES = [
+  ["a normal button", B, "", true],
+  ["a button with an icon inside", '<button id="b" type="button"><svg width="20" height="20"><rect width="20" height="20"/></svg> Buy</button>', "", true],
+  ["an invisible layer on top", `<div style="position:relative">${B}<div class="veil" style="${FULL}opacity:0;background:red"></div></div>`, "covered .veil", false],
+  ["a transparent empty layer on top", `<div style="position:relative">${B}<div class="veil" style="${FULL}"></div></div>`, "covered .veil", false],
+  ["a layer that lets clicks through", `<div style="position:relative">${B}<div style="${FULL}pointer-events:none"></div></div>`, "", true],
+  ["a visible banner on top", `${B}<div class="cookies" style="position:fixed;inset:0;background:#fff"><p>Cookies</p></div>`, "covered .cookies", false],
+  ["a ::before layer of the parent", `<style>.card{position:relative}.card::before{content:"";position:absolute;inset:0;z-index:1}</style><div class="card">${B}</div>`, "covered .card::before", false],
+  ["pointer-events: none on a parent", `<div class="loading" style="pointer-events:none"><p>${B}</p></div>`, "pointer .loading", false],
+  ["an inert parent", `<main class="page" inert>${B}</main>`, "inert .page", false],
+  ["a disabled button", B.replace("type", "disabled type"), "disabled #b", false],
+  ["a disabled fieldset", `<fieldset class="set" disabled>${B}</fieldset>`, "disabled .set", false],
+  ["cut off by a parent", `<div class="box" style="height:4px;overflow:hidden"><div style="padding-top:20px">${B}</div></div>`, "cut .box", false],
+  ["a hidden required field", `<form onsubmit="return false"><input class="size" required style="display:none"><button id="b">Buy</button></form>`, "form .size", false],
+  ["a filled form", `<form onsubmit="return false"><input required value="M"><button id="b">Buy</button></form>`, "", true],
+  ["a checkbox under its own label", `<label style="position:relative">Agree<input id="b" type="checkbox"><span style="${FULL}"></span></label>`, "", true],
+  ["a button far down the page", `<div style="height:2000px"></div>${B}`, "", true]
+];
+(async () => {
+  let bad = 0;
+  for (const [title, html, want, works] of CASES) {
+    const f = document.createElement("iframe");
+    f.srcdoc = `<!DOCTYPE html><html><body>${html}`;
+    await new Promise((r) => { f.onload = r; document.body.append(f); });
+    const doc = f.contentDocument, el = doc.getElementById("b");
+    const got = clickDoctor.check(el).map((x) => `${x.id} ${x.name}`).join();
+    // the browser's own answer: click whatever is really at that point, and see if the button notices
+    let noticed = false;
+    el.addEventListener("click", () => (noticed = !el.form));
+    el.form?.addEventListener("submit", () => (noticed = true));
+    const r = el.getBoundingClientRect(), hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    let target = hit;
+    while (target && !target.click) target = target.parentElement;   // svg shapes have no click()
+    target?.click();
+    const good = got === want && noticed === works;
+    if (!good) bad++;
+    document.getElementById("out").insertAdjacentHTML("beforeend", `<li class="${good ? "" : "bad"}">${title}${good ? "" : ` (got "${got}", works: ${noticed})`}</li>`);
+    f.remove();
+  }
+  document.getElementById("sum").textContent = bad ? `${bad} of ${CASES.length} failed` : `All ${CASES.length} tests pass`;
+})();
+</script>
